@@ -36,21 +36,25 @@ if [ -z "$demo_python" ]; then
 fi
 
 demo_live=0
+expect_provider=0
 for argument in "$@"; do
+    if [ "$expect_provider" -eq 1 ]; then
+        case "$argument" in
+            copa|openai) expect_provider=0; continue ;;
+            *) demo_live=0; break ;;
+        esac
+    fi
     case "$argument" in
         --live) demo_live=1 ;;
-        --step) ;;
+        --step|--provider=copa|--provider=openai) ;;
+        --provider) expect_provider=1 ;;
         *) demo_live=0; break ;;
     esac
 done
 
-if [ "$demo_live" -eq 1 ]; then
+if [ "$demo_live" -eq 1 ] && [ "$expect_provider" -eq 0 ] && [ -n "${AI_API_KEY:-}" ]; then
     if ! command -v git >/dev/null 2>&1; then
         echo 'Git을 설치하고 git을 PATH에 추가하세요.' >&2
-        exit 1
-    fi
-    if [ -z "${AI_API_KEY:+set}" ]; then
-        echo 'AI_API_KEY를 설정한 뒤 ./demo.sh --live를 실행하세요. 설정 방법은 README에 있습니다.' >&2
         exit 1
     fi
     demo_venv=$(mktemp -d "${TMPDIR:-/tmp}/gitgen-demo.XXXXXXXX")
