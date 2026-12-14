@@ -14,14 +14,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import main as cli
-from gitgen.ai_client import AIResult
+from gitgen.ai_client import AIResult, OutputLimitError, PROVIDERS
 
 
 GIT_IDENTITY = (
     "-c", "user.name=Gitgen Demo", "-c", "user.email=gitgen-demo@example.test",
     "-c", "commit.gpgSign=false",
 )
-GENERATION_OPTIONS = ("--model", "gpt-4o-mini", "--temperature", "0.2")
 WHY = "요청 값에 상한을 적용하고 기본 한도를 높이기 위해"
 TEST_COMMAND = "python3 -c 'from demo_settings import draft_limit; assert draft_limit(100) == 50'"
 
@@ -57,10 +56,27 @@ def _mock_reply(mode: str, max_tokens: int, **_ignored) -> AIResult:
 
 def _case(
     label: str, args: tuple[str, ...], *, live: bool, expect: int = 0,
-    generation: bool = False,
+    generation: bool = False, limit_comparison: bool = False,
 ) -> None:
     print(f"\n{label}\n$ python3 main.py {shlex.join(args)}", flush=True)
-    if live and generation:
+    if live and limit_comparison:
+        actual_generate = cli.generate
+        empty_at_limit = False
+
+        def track_limit(**options):
+            nonlocal empty_at_limit
+            try:
+                return actual_generate(**options)
+            except OutputLimitError:
+                empty_at_limit = True
+                raise
+
+        with patch.object(cli, "generate", side_effect=track_limit):
+            result = cli.main(list(args))
+        if result == 1 and empty_at_limit:
+            print("[데모] 토큰 상한에 도달해 표시할 초안이 없습니다. PR 시연을 계속합니다.", flush=True)
+            return
+    elif live and generation:
         result = cli.main(list(args))
     else:
         with patch.object(cli, "generate") as generate:
@@ -80,11 +96,17 @@ def _case(
         raise DemoError(f"예상과 다른 종료 코드입니다 ({result}, 예상 {expect}).")
 
 
-def _run_scenarios(live: bool, api_key: str, step: bool) -> None:
+def _run_scenarios(live: bool, api_key: str, step: bool, provider: str) -> None:
     has_case = False
+    if provider == "copa":
+        commit_cap, pr_cap = "1024", "2048"
+        generation_options = ()
+    else:
+        commit_cap, pr_cap = "250", "750"
+        generation_options = ("--model", "gpt-4o-mini", "--temperature", "0.2")
 
     def run_case(label: str, args: tuple[str, ...], *, expect: int = 0,
-                 generation: bool = False) -> None:
+                 generation: bool = False, limit_comparison: bool = False) -> None:
         nonlocal has_case
         if step and has_case:
             try:
@@ -92,7 +114,9 @@ def _run_scenarios(live: bool, api_key: str, step: bool) -> None:
             except EOFError:
                 pass
         has_case = True
-        _case(label, args, live=live, expect=expect, generation=generation)
+        command = (args[0], "--provider", provider, *args[1:])
+        _case(label, command, live=live, expect=expect, generation=generation,
+              limit_comparison=limit_comparison)
 
     _git("init", "--quiet", "--template=")
     _git("symbolic-ref", "HEAD", "refs/heads/main")
@@ -122,43 +146,48 @@ def _run_scenarios(live: bool, api_key: str, step: bool) -> None:
     _git("add", "--", settings.name, readme.name)
     run_case("API 키 누락 (종료 코드 1 예상)", ("commit",), expect=1)
     run_case("안전 모드 미리 보기 (데모용 이메일 1건 마스킹)",
-             ("commit", "--safe-mode", "--dry-run"))
+             ("commit", *generation_options, "--max-tokens", commit_cap, "--safe-mode", "--dry-run"))
 
     os.environ["AI_API_KEY"] = api_key if live else "offline-demo-placeholder"
-    run_case("커밋 초안 · max_tokens=250",
-             ("commit", *GENERATION_OPTIONS, "--max-tokens", "250"), generation=True)
+    run_case(f"커밋 초안 · max_tokens={commit_cap}",
+             ("commit", *generation_options, "--max-tokens", commit_cap), generation=True)
     limit_label = "실제 응답" if live else "잘림 모의 응답"
     run_case(f"동일 diff로 토큰 제한 비교 · max_tokens=20 ({limit_label})",
-             ("commit", *GENERATION_OPTIONS, "--max-tokens", "20"), generation=True)
+             ("commit", *generation_options, "--max-tokens", "20"),
+             generation=True, limit_comparison=True)
 
     _git("commit", "--quiet", "-m", "feat: cap demo draft limit")
     run_case("PR 초안 · main 기준으로 비교",
-             ("pr", "--base", "main", "--why", WHY, *GENERATION_OPTIONS, "--max-tokens", "750"),
+             ("pr", "--base", "main", "--why", WHY, *generation_options, "--max-tokens", pr_cap),
              generation=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="./demo.sh", description="임시 Git 저장소에서 커밋·PR 초안 기능을 시연합니다."
+        prog="./demo.sh", description="임시 Git 저장소에서 커밋·PR 초안 기능을 시연합니다.",
+        allow_abbrev=False,
     )
-    parser.add_argument("--live", action="store_true", help="기존 AI_API_KEY로 OpenAI를 최대 3회 호출")
+    parser.add_argument("--live", action="store_true", help="기존 AI_API_KEY로 API를 최대 3회 호출")
     parser.add_argument("--step", action="store_true", help="터미널에서 Return을 눌러 시연을 한 단계씩 진행")
+    parser.add_argument("--provider", choices=PROVIDERS, default="openai",
+                        help="API 제공자 선택 (기본값: openai)")
     args = parser.parse_args()
     if shutil.which("git") is None:
         print("Git을 설치하고 git을 PATH에 추가하세요.", file=sys.stderr)
         return 1
 
     api_key = os.environ.get("AI_API_KEY", "").strip()
+    key_type = "Codyssey CoPA 가상 키" if args.provider == "copa" else "OpenAI 프로젝트 API 키"
     if args.live and not api_key:
-        print("AI_API_KEY를 설정한 뒤 ./demo.sh --live를 실행하세요.", file=sys.stderr)
+        print(f"선택한 제공자에 맞는 {key_type}를 AI_API_KEY로 설정하세요.", file=sys.stderr)
         return 1
 
     if args.live:
-        print("[데모] 실제 OpenAI 응답을 사용합니다. 최대 3회 요청합니다.")
+        print(f"[데모] {PROVIDERS[args.provider]} 주소에 {key_type}로 최대 3회 요청합니다.", flush=True)
     else:
-        print("[데모] 고정된 모의 응답을 사용합니다. OpenAI 요청은 0회입니다.")
+        print("[데모] 고정된 모의 응답을 사용합니다. 실제 API 요청은 0회입니다.", flush=True)
 
-    project_settings = {"AI_API_KEY", "AI_MODEL", "AI_TEMPERATURE", "AI_MAX_TOKENS"}
+    project_settings = {"AI_API_KEY", "AI_PROVIDER", "AI_MODEL", "AI_TEMPERATURE", "AI_MAX_TOKENS"}
     isolated_env = {
         name: value for name, value in os.environ.items()
         if not name.startswith("GIT_") and name not in project_settings
@@ -174,7 +203,7 @@ def main() -> int:
         ):
             try:
                 os.chdir(fixture)
-                _run_scenarios(args.live, api_key, args.step and sys.stdin.isatty())
+                _run_scenarios(args.live, api_key, args.step and sys.stdin.isatty(), args.provider)
             finally:
                 os.chdir(original_dir)
     except subprocess.CalledProcessError as error:

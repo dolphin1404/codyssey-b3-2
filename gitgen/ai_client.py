@@ -7,19 +7,29 @@ if TYPE_CHECKING:
     import requests
 
 
-_ENDPOINT = "https://api.openai.com/v1/chat/completions"
+PROVIDERS = {
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "copa": "https://copa.codyssey.kr/v1/chat/completions",
+}
 _TIMEOUT = (10, 60)
 _HTTP_ERRORS = {
     400: "API 요청 옵션이 올바르지 않습니다. 모델이 temperature와 출력 토큰 제한을 지원하는지 확인하세요.",
-    401: "API 인증에 실패했습니다. AI_API_KEY의 값과 만료 여부를 확인하세요.",
     403: "API 접근 권한이 없습니다. 프로젝트 권한과 지역 제한을 확인하세요.",
     404: "API에서 모델을 찾을 수 없습니다. --model 값과 모델 접근 권한을 확인하세요.",
     429: "API 요청 한도를 초과했습니다. 잠시 후 다시 실행하거나 사용량과 결제 상태를 확인하세요.",
+}
+_UNAUTHORIZED = {
+    "openai": "OpenAI 인증에 실패했습니다. AI_API_KEY에 설정한 OpenAI 키 값과 만료 여부를 확인하세요.",
+    "copa": "Codyssey CoPA 인증에 실패했습니다. CoPA에서 발급한 가상 키 값과 만료 여부를 확인하세요.",
 }
 
 
 class APIError(RuntimeError):
     """An API failure that can be shown without including request data."""
+
+
+class OutputLimitError(APIError):
+    """The model exhausted its output budget before returning draft text."""
 
 
 @dataclass(frozen=True)
@@ -62,7 +72,7 @@ def _parse_result(response: requests.Response) -> AIResult:
         raise APIError("API 응답의 초안 텍스트 형식이 올바르지 않습니다.")
     if not content or not content.strip():
         if finish_reason == "length":
-            raise APIError("출력 토큰 한도에 도달해 초안이 비었습니다. --max-tokens 값을 높여 보세요.")
+            raise OutputLimitError("출력 토큰 한도에 도달해 초안이 비었습니다. --max-tokens 값을 높여 보세요.")
         raise APIError("API가 빈 초안을 반환했습니다. 잠시 후 다시 실행해 보세요.")
 
     usage = payload.get("usage")
@@ -80,11 +90,16 @@ def generate(
     *,
     api_key: str,
     model: str,
-    temperature: float,
+    temperature: float | None,
     max_tokens: int,
     system: str,
     user: str,
+    provider: str = "openai",
 ) -> AIResult:
+    endpoint = PROVIDERS.get(provider)
+    if endpoint is None:
+        raise APIError("지원되는 API 제공자를 선택하세요. openai 또는 copa를 사용할 수 있습니다.")
+
     api_key = api_key.strip()
     if not api_key:
         raise APIError("AI_API_KEY 환경변수가 설정되지 않았습니다.")
@@ -96,20 +111,24 @@ def generate(
     except ModuleNotFoundError:
         raise APIError("HTTP 라이브러리를 설치하세요. python -m pip install -r requirements.txt") from None
 
+    payload = {
+        "model": model,
+        "max_completion_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    if temperature is not None:
+        payload["temperature"] = temperature
+    if provider == "openai":
+        payload["store"] = False
+
     try:
         response = requests.post(
-            _ENDPOINT,
+            endpoint,
             headers={"Authorization": f"Bearer {api_key}"},
-            json={
-                "model": model,
-                "temperature": temperature,
-                "max_completion_tokens": max_tokens,
-                "store": False,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-            },
+            json=payload,
             timeout=_TIMEOUT,
             allow_redirects=False,
         )
@@ -121,6 +140,8 @@ def generate(
         raise APIError("API 요청을 처리하지 못했습니다. 네트워크와 모델 설정을 확인하세요.") from None
 
     status = response.status_code
+    if status == 401:
+        raise APIError(f"(HTTP 401) {_UNAUTHORIZED[provider]}")
     if status in _HTTP_ERRORS:
         raise APIError(f"(HTTP {status}) {_HTTP_ERRORS[status]}")
     if 500 <= status < 600:

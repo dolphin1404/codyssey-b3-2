@@ -78,7 +78,10 @@ class GitgenCliTests(unittest.TestCase):
                 contextlib.redirect_stdout(output),
                 contextlib.redirect_stderr(errors),
             ):
-                status = main(list(arguments))
+                try:
+                    status = main(list(arguments))
+                except SystemExit as error:
+                    status = error.code
         finally:
             os.chdir(starting_directory)
         return status, output.getvalue(), errors.getvalue(), send
@@ -138,14 +141,87 @@ class GitgenCliTests(unittest.TestCase):
         self.assertIn("docs: 메모 수정", output)
         send.assert_called_once()
         request = send.call_args.kwargs
+        self.assertEqual(request["url"], "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(request["headers"]["Authorization"], "Bearer fixture-api-key")
         self.assertEqual(request["json"]["model"], "test-model")
         self.assertEqual(request["json"]["temperature"], 0.8)
         self.assertEqual(request["json"]["max_completion_tokens"], 99)
+        self.assertIs(request["json"]["store"], False)
         context = json.loads(request["json"]["messages"][1]["content"])
         self.assertIn("+staged update", context["diff"])
         self.assertNotIn("unstaged update", context["diff"])
         self.assertEqual(before, self.snapshot())
         self.assertNotIn("fixture-api-key", output + errors)
+
+    def test_copa_sends_course_defaults_to_the_course_endpoint(self):
+        self.write_file("notes.txt", "edited notes\n")
+        key = "fixture-copa-key"
+
+        status, output, errors, send = self.run_cli(
+            "commit", "--provider", "copa", key=key,
+            settings={"AI_PROVIDER": "openai"},
+            response_text="TITLE: docs: 메모 수정\nBODY:\n- 메모 내용 갱신",
+        )
+
+        self.assertEqual(status, 0, errors)
+        self.assertIn("docs: 메모 수정", output)
+        self.assertNotIn(key, output + errors)
+        send.assert_called_once()
+        request = send.call_args.kwargs
+        self.assertEqual(request["method"].upper(), "POST")
+        self.assertEqual(request["url"], "https://copa.codyssey.kr/v1/chat/completions")
+        self.assertEqual(request["headers"]["Authorization"], f"Bearer {key}")
+        self.assertFalse(request["allow_redirects"])
+        payload = request["json"]
+        self.assertEqual(payload["model"], "gpt-5.5")
+        self.assertEqual(payload["max_completion_tokens"], 1024)
+        self.assertNotIn("temperature", payload)
+        self.assertNotIn("store", payload)
+
+    def test_copa_environment_and_model_override_in_dry_run_without_key(self):
+        self.write_file("notes.txt", "edited notes\n")
+        status, output, errors, send = self.run_cli(
+            "pr", "--dry-run", "--model", "course-model", key=None,
+            settings={"AI_PROVIDER": "copa", "AI_MODEL": "environment-model"},
+        )
+
+        self.assertEqual(status, 0, errors)
+        self.assertIn("공급자: copa", output.lower())
+        self.assertIn("요청 주소: https://copa.codyssey.kr/v1/chat/completions", output)
+        self.assertIn("모델: course-model", output)
+        self.assertIn("temperature: 공급자 기본값", output)
+        self.assertIn("max_tokens: 2048", output)
+        self.assertIn("API 호출: 0회", output)
+        send.assert_not_called()
+
+    def test_unknown_provider_is_rejected_without_sending_a_request(self):
+        self.write_file("notes.txt", "edited notes\n")
+        for arguments, settings in (
+            (("--provider", "unknown-provider"), {}),
+            ((), {"AI_PROVIDER": "unknown-provider"}),
+        ):
+            with self.subTest(arguments=arguments, settings=settings):
+                status, output, errors, send = self.run_cli("commit", *arguments, settings=settings)
+
+                self.assertEqual(status, 2)
+                self.assertFalse(output)
+                self.assertIn("provider", errors.lower())
+                send.assert_not_called()
+
+    def test_copa_authentication_error_identifies_provider_without_echoing_key(self):
+        self.write_file("notes.txt", "edited notes\n")
+        key = "fixture-copa-key"
+        status, output, errors, send = self.run_cli(
+            "commit", "--provider", "copa", key=key,
+            http_status=401, response_text=f"Server echoed {key}",
+        )
+
+        self.assertEqual(status, 1)
+        self.assertFalse(output)
+        self.assertIn("401", errors)
+        self.assertIn("CoPA", errors)
+        self.assertNotIn(key, errors)
+        send.assert_called_once()
 
     def test_safe_mode_redacts_metadata_and_diff_before_request(self):
         secret = "private@example.invalid"
