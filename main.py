@@ -1,5 +1,7 @@
 """Git 변경을 읽어 커밋 메시지 또는 PR 초안을 출력합니다."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
