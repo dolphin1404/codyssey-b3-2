@@ -4,7 +4,7 @@ Git 변경을 읽고 OpenAI API로 한국어 커밋 메시지와 PR 초안을 �
 
 ## Mac에서 바로 데모
 
-Git과 Python 3.10 이상이 있는 Mac 터미널에서 실행하세요. 이미 복제했다면 그 저장소의 `main`을 `git pull --ff-only`로 업데이트하고 `./demo.sh`를 실행하면 됩니다.
+Git과 Python 3.9 이상이 있는 Mac 터미널에서 실행하세요. 과제 권장 버전은 Python 3.10 이상입니다. 이미 복제했다면 그 저장소의 `main`을 `git pull --ff-only`로 업데이트하고 `./demo.sh`를 실행하면 됩니다.
 
 ```bash
 git clone https://github.com/dolphin1404/codyssey-b3-2.git
@@ -14,7 +14,7 @@ cd codyssey-b3-2
 
 Finder에서 `demo.command`를 더블클릭하거나 터미널에서 `./demo.sh --step`을 실행하면 Return을 누를 때마다 각 항목을 볼 수 있습니다. 기본 데모는 임시 Git 저장소에서 변경 없음, 키 누락, 커밋과 PR 출력, 토큰 상한 차이, 안전 모드를 보여줍니다. Git 수집과 출력 검증은 실제 CLI로 실행하며, 생성 결과는 고정된 모의 응답으로 재현합니다. 기본 데모는 API 키나 패키지 설치 없이 실행됩니다.
 
-실제 모델도 보여주려면 Mac의 기본 셸인 zsh에서 아래 명령을 실행하세요. 키 입력은 화면에 표시되지 않습니다. 실제 데모는 샘플 변경만 보내며 OpenAI를 최대 세 번 호출합니다.
+실제 모델도 보여주려면 시연할 VS Code 또는 Mac 터미널의 zsh에서 키를 설정하세요. `read` 명령을 먼저 실행하고 키를 붙여넣은 뒤 Return을 누릅니다. 키는 화면에 표시되지 않습니다. 이어서 같은 터미널에서 라이브 데모를 실행하세요. 실제 데모는 샘플 변경만 보내며 OpenAI를 최대 세 번 호출합니다.
 
 ```zsh
 printf 'OpenAI API 키를 입력하고 Return을 누르세요. '
@@ -25,11 +25,19 @@ export AI_API_KEY
 unset AI_API_KEY
 ```
 
+### Python을 찾지 못할 때
+
+`python3 --version`으로 버전을 확인하세요. Homebrew가 있는 Mac에서는 `brew install python@3.12`로 설치하고 아래처럼 실행할 수 있습니다. [Python 공식 macOS 설치 파일](https://www.python.org/downloads/macos/)을 사용했다면 설치 후 터미널을 다시 여세요.
+
+```bash
+GITGEN_PYTHON="$(brew --prefix python@3.12)/bin/python3.12" ./demo.sh --step
+```
+
 시연 순서와 평가 질문별 답변 예시는 [피평가자 준비 가이드](docs/evaluation-guide.md)에서 확인할 수 있습니다.
 
 ## 설치
 
-Git과 Python 3.10 이상이 필요합니다. 가상 환경에 `requests`를 설치합니다.
+Git과 Python 3.9 이상이 필요합니다. 가상 환경에 `requests`를 설치합니다.
 
 **macOS / Linux**
 

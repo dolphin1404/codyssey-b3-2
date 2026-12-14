@@ -1,5 +1,7 @@
 """Mask known secrets and limit the Git context sent to the model."""
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass
 

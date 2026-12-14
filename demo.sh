@@ -5,16 +5,24 @@ project_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 
 python_usable() {
     command -v "$1" >/dev/null 2>&1 &&
-        "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))'
+        "$1" -c 'import sys; sys.exit(sys.version_info < (3, 9))'
 }
 
 demo_python=''
 if [ -n "${GITGEN_PYTHON:-}" ]; then
-    if python_usable "$GITGEN_PYTHON"; then
-        demo_python=$GITGEN_PYTHON
+    if ! python_usable "$GITGEN_PYTHON"; then
+        echo '[데모 오류] GITGEN_PYTHON이 Python 3.9 이상의 실행 파일을 가리키는지 확인하세요.' >&2
+        exit 1
     fi
+    demo_python=$GITGEN_PYTHON
 else
-    for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+    for candidate in \
+        "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}" "$project_dir/.venv/bin/python" \
+        python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 \
+        /Library/Frameworks/Python.framework/Versions/*/bin/python3 \
+        /opt/homebrew/opt/python@3.*/libexec/bin/python3 \
+        /usr/local/opt/python@3.*/libexec/bin/python3; do
+        [ -n "$candidate" ] || continue
         if python_usable "$candidate"; then
             demo_python=$candidate
             break
@@ -22,7 +30,8 @@ else
     done
 fi
 if [ -z "$demo_python" ]; then
-    echo 'Python 3.10 이상을 설치하고 python3를 PATH에 추가하거나 GITGEN_PYTHON에 실행 경로를 지정하세요.' >&2
+    echo '[데모 오류] Python 3.9 이상을 찾지 못했습니다. python3 --version으로 버전을 먼저 확인하세요.' >&2
+    echo 'Mac에 Python 3.10 이상을 설치하거나, 이미 설치한 실행 파일을 GITGEN_PYTHON에 지정하세요. README에 예시가 있습니다.' >&2
     exit 1
 fi
 
