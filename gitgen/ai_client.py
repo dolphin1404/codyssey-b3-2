@@ -1,6 +1,10 @@
-from dataclasses import dataclass
+from __future__ import annotations
 
-import requests
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import requests
 
 
 _ENDPOINT = "https://api.openai.com/v1/chat/completions"
@@ -86,6 +90,11 @@ def generate(
         raise APIError("AI_API_KEY 환경변수가 설정되지 않았습니다.")
     if any(not 33 <= ord(character) <= 126 for character in api_key):
         raise APIError("AI_API_KEY 형식이 올바르지 않습니다. 공백과 특수 제어 문자를 확인하세요.")
+
+    try:
+        import requests
+    except ModuleNotFoundError:
+        raise APIError("HTTP 라이브러리를 설치하세요. python -m pip install -r requirements.txt") from None
 
     try:
         response = requests.post(

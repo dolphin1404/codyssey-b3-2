@@ -2,6 +2,31 @@
 
 Git 변경을 읽고 OpenAI API로 한국어 커밋 메시지와 PR 초안을 생성하는 Python CLI입니다. 터미널에 출력된 초안을 검토한 뒤 필요한 부분을 고치고 Git과 GitHub에 직접 적용하세요.
 
+## Mac에서 바로 데모
+
+Git과 Python 3.10 이상이 있는 Mac 터미널에서 실행하세요. 이미 복제했다면 그 저장소의 `main`을 `git pull --ff-only`로 업데이트하고 `./demo.sh`를 실행하면 됩니다.
+
+```bash
+git clone https://github.com/dolphin1404/codyssey-b3-2.git
+cd codyssey-b3-2
+./demo.sh
+```
+
+Finder에서 `demo.command`를 더블클릭하거나 터미널에서 `./demo.sh --step`을 실행하면 Return을 누를 때마다 각 항목을 볼 수 있습니다. 기본 데모는 임시 Git 저장소에서 변경 없음, 키 누락, 커밋과 PR 출력, 토큰 상한 차이, 안전 모드를 보여줍니다. Git 수집과 출력 검증은 실제 CLI로 실행하며, 생성 결과는 고정된 모의 응답으로 재현합니다. 기본 데모는 API 키나 패키지 설치 없이 실행됩니다.
+
+실제 모델도 보여주려면 Mac의 기본 셸인 zsh에서 아래 명령을 실행하세요. 키 입력은 화면에 표시되지 않습니다. 실제 데모는 샘플 변경만 보내며 OpenAI를 최대 세 번 호출합니다.
+
+```zsh
+printf 'OpenAI API 키를 입력하고 Return을 누르세요. '
+read -rs AI_API_KEY
+printf '\n'
+export AI_API_KEY
+./demo.sh --live
+unset AI_API_KEY
+```
+
+시연 순서와 평가 질문별 답변 예시는 [피평가자 준비 가이드](docs/evaluation-guide.md)에서 확인할 수 있습니다.
+
 ## 설치
 
 Git과 Python 3.10 이상이 필요합니다. 가상 환경에 `requests`를 설치합니다.
